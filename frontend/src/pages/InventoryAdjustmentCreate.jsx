@@ -190,7 +190,10 @@ const CompactDropdown = ({ value, onChange, options, placeholder = "Select...", 
 };
 
 // ItemDropdown Component
-const ItemDropdown = ({ rowId, value, onChange, warehouse, onStockFetched, userWarehouse, isAdmin, selectedWarehouse }) => {
+// Identity of a catalogue item, so one item cannot be picked on two rows
+const getAdjustmentItemKey = (item) => (item?._id ? String(item._id) : null);
+
+const ItemDropdown = ({ rowId, value, onChange, warehouse, onStockFetched, userWarehouse, isAdmin, selectedWarehouse, isTaken }) => {
   const API_URL = baseUrl?.baseUrl?.replace(/\/$/, "") || "http://localhost:7000";
   const buttonRef = useRef(null);
   const dropdownRef = useRef(null);
@@ -564,6 +567,7 @@ const ItemDropdown = ({ rowId, value, onChange, warehouse, onStockFetched, userW
   });
 
   const handleSelectItem = (item) => {
+    if (isTaken && isTaken(item)) return;
     onChange(item);
     setIsOpen(false);
     setSearchTerm("");
@@ -661,15 +665,19 @@ const ItemDropdown = ({ rowId, value, onChange, warehouse, onStockFetched, userW
               const stockOnHand = getStockOnHand(item);
               const isSelected = (typeof value === 'object' && value?._id === item._id) || 
                                  (typeof value === 'string' && value === (item.itemName || item._id));
+              const taken = !isSelected && isTaken ? isTaken(item) : false;
               
               return (
                 <div
                   key={item._id}
-                  onClick={() => handleSelectItem(item)}
-                  className={`px-4 py-3 cursor-pointer transition-colors border-b border-[#f1f5f9] ${
-                    isSelected
-                      ? "bg-[#2563eb] text-white"
-                      : "text-[#1f2937] hover:bg-[#f8fafc]"
+                  onClick={() => !taken && handleSelectItem(item)}
+                  title={taken ? "Already added on another row" : undefined}
+                  className={`px-4 py-3 border-b border-[#f1f5f9] transition-colors ${
+                    taken
+                      ? "opacity-50 cursor-not-allowed bg-[#f8fafc]"
+                      : isSelected
+                        ? "cursor-pointer bg-[#2563eb] text-white"
+                        : "cursor-pointer text-[#1f2937] hover:bg-[#f8fafc]"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-4">
@@ -680,6 +688,7 @@ const ItemDropdown = ({ rowId, value, onChange, warehouse, onStockFetched, userW
                       <div className={`text-xs mt-1 ${isSelected ? "text-white/80" : "text-[#64748b]"}`}>
                         {item.isFromGroup && (item.groupName || item.itemGroupName) && `Group: ${item.groupName || item.itemGroupName} • `}
                         SKU: {item.sku || "N/A"}
+                        {taken && <span className="ml-2 font-medium text-[#b45309]">Already added on another row</span>}
                       </div>
                     </div>
                     <div className="flex flex-col items-end shrink-0">
@@ -1110,6 +1119,11 @@ const InventoryAdjustmentCreate = () => {
 
   // Handle item selection
   const handleItemSelect = (rowId, item) => {
+    const itemKey = getAdjustmentItemKey(item);
+    const takenElsewhere = itemKey && tableRows.some(
+      (row) => row.id !== rowId && getAdjustmentItemKey(row.item) === itemKey
+    );
+    if (takenElsewhere) return;
     setTableRows(rows =>
       rows.map(row => {
         if (row.id === rowId) {
@@ -1642,6 +1656,12 @@ const InventoryAdjustmentCreate = () => {
                         userWarehouse={userWarehouse}
                         isAdmin={isAdmin}
                         selectedWarehouse={warehouse}
+                        isTaken={(item) => {
+                          const key = getAdjustmentItemKey(item);
+                          return !!key && tableRows.some(
+                            (other) => other.id !== row.id && getAdjustmentItemKey(other.item) === key
+                          );
+                        }}
                       />
                     </td>
                     <td className="px-4 py-4 text-[#64748b]">

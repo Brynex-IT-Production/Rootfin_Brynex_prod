@@ -375,6 +375,24 @@ const getCurrentStock = async (itemIdValue, warehouseName, itemName = null, item
 };
 
 // Create a new inventory adjustment
+// An item may appear on only one row of an adjustment: each row sets the
+// stock to a target value, so two rows for one item would fight each other.
+const adjustmentItemKey = (item) =>
+  item.itemId
+    ? `id:${String(item.itemId)}`
+    : `group:${String(item.itemGroupId || "")}:${String(item.itemName || "").trim().toLowerCase()}`;
+
+const findDuplicateAdjustmentItem = (items) => {
+  const seen = new Set();
+  for (const item of items || []) {
+    if (!item || !item.itemName) continue;
+    const key = adjustmentItemKey(item);
+    if (seen.has(key)) return item.itemName;
+    seen.add(key);
+  }
+  return null;
+};
+
 export const createInventoryAdjustment = async (req, res) => {
   try {
     const adjustmentData = req.body;
@@ -467,6 +485,11 @@ export const createInventoryAdjustment = async (req, res) => {
 
     if (!Array.isArray(adjustmentData.items) || adjustmentData.items.length === 0) {
       return res.status(400).json({ message: "At least one item is required" });
+    }
+
+    const duplicateItem = findDuplicateAdjustmentItem(adjustmentData.items);
+    if (duplicateItem) {
+      return res.status(400).json({ message: `"${duplicateItem}" is added more than once. Each item can appear on only one row.` });
     }
 
     for (const item of adjustmentData.items) {
@@ -732,6 +755,13 @@ export const updateInventoryAdjustment = async (req, res) => {
     }
 
     // Claim the approval atomically: only one request can move a pending adjustment to adjusted
+    // Checked before the approval lock is taken, so a rejected update never leaves the lock set
+    if (adjustmentData.items) {
+      const duplicateItem = findDuplicateAdjustmentItem(adjustmentData.items);
+      if (duplicateItem) {
+        return res.status(400).json({ message: `"${duplicateItem}" is added more than once. Each item can appear on only one row.` });
+      }
+    }
     const isApproving = oldStatus === "pending_approval" && newStatus === "adjusted";
     if (isApproving) {
       const claimed = await InventoryAdjustment.findOneAndUpdate(
