@@ -16,7 +16,7 @@
 
 
 const baseUrl = {
-     baseUrl:'http://localhost:7001/',
+     baseUrl:'https://backend.brynex.com/',
 }
 export default baseUrl
 
